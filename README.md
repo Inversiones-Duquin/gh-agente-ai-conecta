@@ -17,6 +17,7 @@ Usuario -> WebSocket -> Lambda -> AgentCore Runtime (Claude Haiku 4.5)
 ```
 mcps/i2dw/          # 23 herramientas de consulta al DW
 lambda/reports/     # Lambda de generacion de reportes HTML
+lambda/chat/        # Lambdas de entrada y procesamiento del WebSocket
 agent.py            # Entrypoint del agente
 prompts.py          # System prompt (fallback, tambien en DynamoDB)
 build.py            # Script de build -> dist/agent-vXX.zip
@@ -43,3 +44,6 @@ aws bedrock-agentcore-control update-agent-runtime # Desplegar
 Variables de entorno principales: `DW_API_SECRET_NAME`, `DW_API_BASE_URL`, `PROMPT_TABLE_NAME`, `MCP_GATEWAY_ID`.
 
 El token de la API se obtiene de Secrets Manager (`gigante/dw-api`), nunca en codigo ni variables de entorno.
+
+El recorrido del identificador de Conecta y las condiciones de despliegue de
+las Lambdas están documentados en [Identidad del chat](docs/IDENTIDAD_CHAT.md).
