@@ -14,8 +14,9 @@ BASE_URL = os.getenv("DW_API_BASE_URL", "https://api.inversionesduquin.online")
 API_PREFIX = "/api/v2"
 SECRET_NAME = os.getenv("DW_API_SECRET_NAME", "")
 TOKEN_TTL = 1500
-REQUEST_TIMEOUT = 120
-REQUEST_TIMEOUT_SLOW = 120
+# El DW API es lento (por-clasificacion ~127s) — timeout amplio configurable
+REQUEST_TIMEOUT = int(os.getenv("DW_API_REQUEST_TIMEOUT", "200"))
+REQUEST_TIMEOUT_SLOW = REQUEST_TIMEOUT
 
 _token_cache: Optional[str] = None
 _token_loaded_at: float = 0.0
@@ -91,7 +92,9 @@ def call_api(method: str, path: str, params: Optional[Dict[str, Any]] = None,
 
         if resp.status_code >= 400:
             detail = data.get("detail", data.get("message", str(data)))
-            logger.error("API error %s %s -> %s: %s", method, path, resp.status_code, detail)
+            # Los parametros son indispensables para reproducir y diagnosticar un 524.
+            logger.error("API error %s %s -> %s: %s | params=%s", method, path,
+                         resp.status_code, detail, clean_params)
             err_map = {400: "BAD_REQUEST", 401: "UNAUTHORIZED", 403: "FORBIDDEN",
                        404: "NOT_FOUND", 500: "SERVER_ERROR", 503: "SERVICE_UNAVAILABLE"}
             name = err_map.get(resp.status_code, "SERVER_ERROR")

@@ -1,6 +1,6 @@
 # Agente Conversacional — Gigante del Hogar
 
-Agente de IA para consultas de negocio del Data Warehouse i2d_dw, desplegado en AWS Bedrock AgentCore con Amazon Nova Lite.
+Agente de IA para consultas de negocio del Data Warehouse i2d_dw, desplegado en AWS Bedrock AgentCore con Claude Haiku 4.5.
 
 ## Arquitectura
 
@@ -19,7 +19,7 @@ Chat UI -> AgentCore Runtime (HTTP) -> agent.py (Strands Agent)
 | Componente | Tecnologia |
 |-----------|-----------|
 | Runtime | AWS Bedrock AgentCore (direct_code_deploy) |
-| Modelo | Amazon Nova Lite `us.amazon.nova-2-lite-v1:0` |
+| Modelo | Claude Haiku 4.5 `us.anthropic.claude-haiku-4-5-20251001-v1:0` |
 | Framework | Strands Agents |
 | Lenguaje | Python 3.14 |
 | Memoria | AgentCore Memory |
@@ -31,6 +31,7 @@ Chat UI -> AgentCore Runtime (HTTP) -> agent.py (Strands Agent)
 
 ```
 agent.py              # Entrypoint principal
+grounding.py          # Guardián determinístico de evidencia
 prompts.py            # System prompt (fallback)
 aws_clients.py        # Clientes boto3 lazy
 helpers.py            # Parseo de payload
@@ -51,6 +52,9 @@ lambda/reports/       # Lambda de generacion de reportes HTML
 docs/                 # Documentacion
 dist/                 # Builds (agent-vXX.zip)
 ```
+
+El flujo de validación de cifras, sus reglas y limitaciones se documenta en
+[`GUARDIAN.md`](GUARDIAN.md).
 
 ## Variables de entorno
 
@@ -74,7 +78,7 @@ dist/                 # Builds (agent-vXX.zip)
 
 ## Configuracion del modelo
 
-- **Modelo**: `us.amazon.nova-2-lite-v1:0` (inference profile)
+- **Modelo**: `us.anthropic.claude-haiku-4-5-20251001-v1:0`
 - **max_tokens**: 4096
 - **Prompt caching**: activado via `SystemContentBlock` con `cachePoint: default`
 - **Contexto**: 300K tokens

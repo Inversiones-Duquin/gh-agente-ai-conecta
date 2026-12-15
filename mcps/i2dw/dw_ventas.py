@@ -50,10 +50,11 @@ def _extraer_totales(result: dict) -> dict:
         neto_total += n
         margen_total += m
         co = str(
-            v.get("id_grupo") or v.get("grupo") or v.get("id_centro_operacion")
-            or "")
+            v.get("id_co") or v.get("id_grupo") or v.get("grupo")
+            or v.get("id_centro_operacion") or "")
         if co:
             por_centro[co] = {
+                "nombre": v.get("co") or v.get("nombre_co") or "",
                 "neto": round(n, 2),
                 "margen": round(m, 2),
                 "margen_pct": round(v.get("margen_porcentaje", 0) or 0, 2)
@@ -106,13 +107,25 @@ def comparar_ventas(fecha_desde_1: str,
     r1 = call_api("GET", "/ventas/", params1, timeout=REQUEST_TIMEOUT_SLOW)
     r2 = call_api("GET", "/ventas/", params2, timeout=REQUEST_TIMEOUT_SLOW)
 
+    # Un error de API no puede convertirse en una comparacion de ceros.
+    for _r in (r1, r2):
+        if _r.get("status") == "error":
+            return _r
+
     t1 = _extraer_totales(r1)
     t2 = _extraer_totales(r2)
 
-    def _pct(actual, anterior):
+    def _pct(actual: float, anterior: float) -> Optional[float]:
         if anterior and anterior != 0:
             return round(((actual - anterior) / abs(anterior)) * 100, 2)
         return None
+
+    neto_actual = float(t1["total_neto"])
+    neto_anterior = float(t2["total_neto"])
+    margen_actual = float(t1["total_margen"])
+    margen_anterior = float(t2["total_margen"])
+    crecimiento_neto_pct = _pct(neto_actual, neto_anterior)
+    crecimiento_margen_pct = _pct(margen_actual, margen_anterior)
 
     # Comparar centro por centro
     por_centro_comp = []
@@ -132,14 +145,16 @@ def comparar_ventas(fecha_desde_1: str,
         por_centro_comp.append({
             "id_centro":
             co,
+            "nombre_centro":
+            c1.get("nombre") or c2.get("nombre") or "",
             "neto_actual":
-            c1["neto"],
+            float(c1["neto"]),
             "neto_anterior":
-            c2["neto"],
+            float(c2["neto"]),
             "diferencia_neta":
-            round(c1["neto"] - c2["neto"], 2),
+            round(float(c1["neto"]) - float(c2["neto"]), 2),
             "crecimiento_pct":
-            _pct(c1["neto"], c2["neto"]),
+            _pct(float(c1["neto"]), float(c2["neto"])),
             "margen_actual":
             c1["margen"],
             "margen_anterior":
@@ -167,17 +182,27 @@ def comparar_ventas(fecha_desde_1: str,
         "venta_neta_anterior":
         t2["total_neto"],
         "diferencia_neta":
-        round(t1["total_neto"] - t2["total_neto"], 2),
+        round(neto_actual - neto_anterior, 2),
+        "variacion_neta_absoluta":
+        round(abs(neto_actual - neto_anterior), 2),
         "crecimiento_neta_pct":
-        _pct(t1["total_neto"], t2["total_neto"]),
+        crecimiento_neto_pct,
+        "variacion_neta_pct_absoluta":
+        abs(crecimiento_neto_pct)
+        if crecimiento_neto_pct is not None else None,
         "margen_actual":
         t1["total_margen"],
         "margen_anterior":
         t2["total_margen"],
         "diferencia_margen":
-        round(t1["total_margen"] - t2["total_margen"], 2),
+        round(margen_actual - margen_anterior, 2),
+        "variacion_margen_absoluta":
+        round(abs(margen_actual - margen_anterior), 2),
         "crecimiento_margen_pct":
-        _pct(t1["total_margen"], t2["total_margen"]),
+        crecimiento_margen_pct,
+        "variacion_margen_pct_absoluta":
+        abs(crecimiento_margen_pct)
+        if crecimiento_margen_pct is not None else None,
         "ticket_promedio_actual":
         round(t1["total_neto"] /
               t1["centros"], 2) if t1.get("centros", 0) > 0 else 0,
@@ -285,6 +310,9 @@ def buscar_ventas(producto: str,
         params["q"] = producto
 
     result = call_api("GET", "/ventas/productos", params, timeout=REQUEST_TIMEOUT_SLOW)
+    if result.get("status") == "error":
+        return result
+
     raw = result.get("content", [{}])[0].get("text", "[]")
     try:
         data = json.loads(raw)
@@ -324,17 +352,68 @@ def top_productos(limite: int,
                   fecha_desde: str,
                   fecha_hasta: str,
                   id_co: Optional[int] = None,
-                  ordenar_por: str = "venta_neta") -> dict:
-    """Top N productos mas vendidos. Usa /ventas/productos?limit=N ya ordenado por venta_neta."""
-    return call_api("GET",
-                    "/ventas/productos", {
-                        "fecha_desde": fecha_desde,
-                        "fecha_hasta": fecha_hasta,
-                        "id_co": id_co,
-                        "ordenar_por": ordenar_por,
-                        "limit": limite
-                    },
-                    timeout=REQUEST_TIMEOUT_SLOW)
+                  ordenar_por: str = "cantidad") -> dict:
+    """Top N productos con margen calculado de forma deterministica.
+
+    El API entrega venta neta y costo, pero no siempre entrega el margen. Se
+    agrega aqui para que el modelo no tenga que calcular ni completar cifras.
+    """
+    import json as _json
+
+    result = call_api("GET",
+                      "/ventas/productos", {
+                          "fecha_desde": fecha_desde,
+                          "fecha_hasta": fecha_hasta,
+                          "id_co": id_co,
+                          "ordenar_por": ordenar_por,
+                          "limit": limite
+                      },
+                      timeout=REQUEST_TIMEOUT_SLOW)
+    if result.get("status") != "success":
+        return result
+
+    raw = result.get("content", [{}])[0].get("text", "[]")
+    try:
+        data = _json.loads(raw)
+        filas = data if isinstance(data, list) else data.get("data", data.get("items", []))
+    except (_json.JSONDecodeError, TypeError, AttributeError):
+        filas = []
+
+    productos = []
+    for fila in filas:
+        producto = dict(fila)
+        venta_neta = float(fila.get("venta_neta", 0) or 0)
+        venta_costo = float(fila.get("venta_costo", fila.get("costo", 0)) or 0)
+        margen = fila.get("margen")
+        if margen is None:
+            margen = venta_neta - venta_costo
+        margen = float(margen or 0)
+
+        margen_porcentaje = fila.get("margen_porcentaje")
+        if margen_porcentaje is None:
+            margen_porcentaje = (margen / venta_neta * 100) if venta_neta else 0
+
+        producto["margen"] = round(margen, 2)
+        producto["margen_porcentaje"] = round(float(margen_porcentaje or 0), 2)
+        productos.append(producto)
+
+    if not productos:
+        return {"status": "success", "content": [
+            {"text": f"Sin productos vendidos en {fecha_desde} a {fecha_hasta}."}
+        ]}
+
+    encabezado = (
+        f"Top {len(productos)} productos [{fecha_desde} a {fecha_hasta}]. "
+        "Cifras exactas del API; margen = venta_neta - venta_costo y "
+        "margen_porcentaje = margen / venta_neta. Usa estos valores y no los recalcules."
+    )
+    return {"status": "success", "content": [
+        {"text": encabezado},
+        {"text": _json.dumps({
+            "total_registros": len(productos),
+            "productos": productos,
+        }, ensure_ascii=False)}
+    ]}
 
 
 def ventas_por_dimension(dimension: str,
@@ -349,9 +428,9 @@ def ventas_por_dimension(dimension: str,
     filtro: texto a buscar en los nombres (ej: 'CONGELADOS', 'BAZURTO'). Case-insensitive."""
     import json as _json
 
-    # Si hay filtro, pedir mas datos. Invertir orden si buscamos algo que probablemente
-    # tenga pocas ventas (el filtro suele ser para encontrar entidades especificas)
-    api_limit = max(limit, 500) if filtro else limit
+    # Pedir suficientes filas para consolidar antes de aplicar el limite visual. Antes
+    # se solicitaban solo 20 sedes y el modelo intentaba completar el total faltante.
+    api_limit = max(limit, 500)
     api_orden = "asc" if (filtro and orden == "desc") else orden
 
     result = call_api("GET",
@@ -365,6 +444,10 @@ def ventas_por_dimension(dimension: str,
                           "ordenar_por_agrupado": ordenar_por,
                       },
                       timeout=REQUEST_TIMEOUT_SLOW)
+
+    # Un error de API no puede convertirse en "sin datos".
+    if result.get("status") == "error":
+        return result
 
     raw = result.get("content", [{}])[0].get("text", "[]")
     try:
@@ -385,10 +468,12 @@ def ventas_por_dimension(dimension: str,
     for f in filas:
         partes = []
         for d in dims:
-            val = (f.get(d, "") or f.get(f"id_{d}", "") or "").strip()
+            val = f.get(d, "") or f.get(f"id_{d}", "") or ""
+            val = str(val).strip()
             if val:
-                partes.append(str(val))
-        nombre = " / ".join(partes) if partes else str(f.get("grupo", f.get("id_grupo", "")).strip())
+                partes.append(val)
+        grupo = f.get("grupo", f.get("id_grupo", "")) or ""
+        nombre = " / ".join(partes) if partes else str(grupo).strip()
 
         # Aplicar filtro en memoria (case-insensitive, sin espacios extra)
         if filtro and filtro.strip().lower() not in nombre.lower():
@@ -396,13 +481,12 @@ def ventas_por_dimension(dimension: str,
 
         items.append({
             "nombre": nombre,
-            "venta_neta": f.get("neto", 0),
-            "margen": f.get("margen", 0),
-            "margen_porcentaje": f.get("margen_porcentaje", 0),
+            "venta_neta": round(float(f.get("neto", 0) or 0), 2),
+            "subtotal": round(float(f.get("subtotal", 0) or 0), 2),
+            "margen": round(float(f.get("margen", 0) or 0), 2),
+            "margen_porcentaje": round(float(f.get("margen_porcentaje", 0) or 0), 2),
             "unidades": int(f.get("cant_vendida", 0) or 0),
         })
-        if len(items) >= limit:
-            break
 
     if not items:
         # Auto-verificar si el filtro existe en la clasificacion correspondiente
@@ -441,20 +525,54 @@ def ventas_por_dimension(dimension: str,
             {"text": f"Sin datos para {dimension} en {fecha_desde} a {fecha_hasta}."}
         ]}
 
-    encabezado = f"Resultados para {dimension} (filtro: {filtro}) [{fecha_desde} a {fecha_hasta}]. "
-    encabezado += "Cifras exactas del API."
-    for i, item in enumerate(items, 1):
+    total_venta_neta = round(sum(item["venta_neta"] for item in items), 2)
+    total_subtotal = round(sum(item["subtotal"] for item in items), 2)
+    total_margen = round(sum(item["margen"] for item in items), 2)
+    total_unidades = sum(item["unidades"] for item in items)
+    total_margen_porcentaje = round(
+        total_margen / total_subtotal * 100, 2
+    ) if total_subtotal else 0
+
+    for item in items:
+        item["participacion_venta_porcentaje"] = round(
+            item["venta_neta"] / total_venta_neta * 100, 2
+        ) if total_venta_neta else 0
+
+    registros = items[:limit]
+    totales = {
+        "venta_neta": total_venta_neta,
+        "margen": total_margen,
+        "margen_porcentaje": total_margen_porcentaje,
+        "unidades": total_unidades,
+    }
+
+    encabezado = (
+        f"Resultados para {dimension} (filtro: {filtro}) "
+        f"[{fecha_desde} a {fecha_hasta}]. Cifras exactas del API. "
+        f"TOTAL CONSOLIDADO: venta_neta=${total_venta_neta:,.2f}, "
+        f"margen=${total_margen:,.2f} ({total_margen_porcentaje}%), "
+        f"{total_unidades} und, {len(items)} registros. "
+        "Usa este total y las participaciones entregadas; no recalcules cifras."
+    )
+    for i, item in enumerate(registros, 1):
         encabezado += (
             f" | {i}. {item['nombre']}: "
             f"neto=${item['venta_neta']:,.2f}, "
             f"margen=${item['margen']:,.2f} "
             f"({item['margen_porcentaje']}%), "
-            f"{item['unidades']} und"
+            f"{item['unidades']} und, "
+            f"participacion={item['participacion_venta_porcentaje']}%"
         )
 
     return {"status": "success", "content": [
         {"text": encabezado},
-        {"text": _json.dumps(items, ensure_ascii=False)}
+        {"text": _json.dumps({
+            "dimension": dimension,
+            "periodo": {"desde": fecha_desde, "hasta": fecha_hasta},
+            "totales": totales,
+            "total_registros": len(items),
+            "registros": registros,
+        }, ensure_ascii=False)}
     ]}
 
 
@@ -482,7 +600,8 @@ def ventas_por_clasificacion(dimension: str,
             {"text": f"Dimension '{dimension}' no soportada. Usa: {', '.join(dims_validas)}."}
         ]}
 
-    # Sin limit — el API devuelve todo
+    # Medido el 2026-12-09: el API ignora agrupar_por en este endpoint (mismo tiempo,
+    # mismo tamano y mismas filas con y sin el parametro), asi que no se envia.
     result = call_api("GET", "/ventas/por-clasificacion", {
         dimension: filtro,
         "fecha_desde": fecha_desde,
@@ -491,6 +610,10 @@ def ventas_por_clasificacion(dimension: str,
         "orden": "desc",
         "ordenar_por": ordenar_por,
     }, timeout=REQUEST_TIMEOUT_SLOW)
+
+    # Un 524 o un timeout no pueden convertirse en "sin ventas".
+    if result.get("status") == "error":
+        return result
 
     raw = result.get("content", [{}])[0].get("text", "[]")
     try:
@@ -530,7 +653,7 @@ def ventas_por_clasificacion(dimension: str,
     total_inv = 0
     for f in filas:
         items.append({
-            "producto": (f.get("descripcion_item") or "").strip(),
+            "producto": (f.get("descripcion_item") or f.get("producto") or "").strip(),
             "referencia": (f.get("referencia") or "").strip(),
             "marca": f.get("marca", ""),
             "categoria": f.get("categoria", ""),

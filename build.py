@@ -13,7 +13,14 @@ nums = [int(f.replace("agent-v","").replace(".zip","")) for f in existing if f[7
 version = max(nums) + 1 if nums else 234
 out_path = os.path.join(DIST, f"agent-v{version}.zip")
 
-ROOT_FILES = ["agent.py", "prompts.py", "helpers.py", "aws_clients.py", "requirements.txt"]
+ROOT_FILES = [
+    "agent.py",
+    "grounding.py",
+    "prompts.py",
+    "helpers.py",
+    "aws_clients.py",
+    "requirements.txt",
+]
 
 # Top-level dirs to skip entirely (truly not needed at runtime)
 SKIP_TOP = {

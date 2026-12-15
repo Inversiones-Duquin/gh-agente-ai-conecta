@@ -5,7 +5,7 @@ Agente de IA para consultas de negocio del Data Warehouse i2d_dw, desplegado en 
 ## Arquitectura
 
 ```
-Usuario -> WebSocket -> Lambda -> AgentCore Runtime (Nova Lite)
+Usuario -> WebSocket -> Lambda -> AgentCore Runtime (Claude Haiku 4.5)
                                     |
                                     +-> dw_* tools -> API i2d_dw (Secrets Manager)
                                     +-> generar_reporte_ventas -> Lambda reports-handler -> S3
@@ -15,7 +15,7 @@ Usuario -> WebSocket -> Lambda -> AgentCore Runtime (Nova Lite)
 ## Estructura del proyecto
 
 ```
-mcps/i2dw/          # 13 herramientas de consulta al DW
+mcps/i2dw/          # 23 herramientas de consulta al DW
 lambda/reports/     # Lambda de generacion de reportes HTML
 agent.py            # Entrypoint del agente
 prompts.py          # System prompt (fallback, tambien en DynamoDB)
@@ -24,7 +24,7 @@ build.py            # Script de build -> dist/agent-vXX.zip
 
 ## Herramientas disponibles
 
-**Datos**: `dw_get_ventas`, `dw_get_ventas_item`, `dw_get_ventas_clientes`, `dw_get_ventas_mpagos`, `dw_get_productos_paginated`, `dw_get_productos_all`, `dw_get_criterios_producto`, `dw_get_centros_all`, `dw_obtener_reporte_proveedores`, `dw_listar_proveedores`, `dw_buscar_proveedor_por_nombre`
+**Datos**: 23 herramientas de ventas, inventario, catálogos, centros y proveedores. La lista completa y el propósito de cada una están en `docs/AGENTE.md` y en la documentación consolidada de Conecta v2.
 
 **Reportes**: `generar_reporte_ventas(id_co, fecha_desde?, fecha_hasta?)`
 

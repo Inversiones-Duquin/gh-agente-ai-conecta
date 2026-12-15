@@ -132,10 +132,11 @@ def dw_buscar_ventas(producto: str, fecha_desde: str, fecha_hasta: str,
 
 @tool
 def dw_top_productos(limite: int, fecha_desde: str, fecha_hasta: str,
-                      id_co: Optional[int] = None, ordenar_por: str = "venta_neta") -> dict:
+                      id_co: Optional[int] = None, ordenar_por: str = "cantidad") -> dict:
     """[RANKINGS DE PRODUCTOS] Top N productos en un periodo.
-    ordenar_por: 'venta_neta' (default, ranking por ingresos), 'cantidad' (ranking por UNIDADES vendidas, rotacion), 'costo'.
-    USA para: 'top 10 productos', 'los mas vendidos', 'ranking de productos', 'productos con mas rotacion en ventas'."""
+    ordenar_por: 'cantidad' (default, ranking por UNIDADES vendidas), 'venta_neta' (ranking por ingresos), 'costo'.
+    OBLIGATORIO: "mas vendido", "producto mas vendido", "top productos" o "rotacion" => cantidad.
+    Usa venta_neta solamente si el usuario pide "por ingresos", "por valor vendido" o "mayor venta neta"."""
     return _top_productos(limite, fecha_desde, fecha_hasta, id_co, ordenar_por)
 
 @tool
@@ -279,7 +280,9 @@ def dw_comparar_productos(fecha_desde: str, fecha_hasta: str,
 
 DW_TOOLS = [
     dw_clasificaciones, dw_get_centros_all,
-    dw_get_ventas, dw_comparar_ventas,
+    # dw_get_ventas se conserva para uso interno, pero no se expone al modelo:
+    # sus filas crudas no son una fuente valida para totales consolidados.
+    dw_comparar_ventas,
     dw_get_ventas_item, dw_get_ventas_clientes, dw_ventas_por_medio_pago,
     dw_buscar_productos,
     dw_obtener_reporte_proveedores,
