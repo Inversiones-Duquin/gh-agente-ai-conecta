@@ -34,7 +34,6 @@ logger = Logger()
 AWS_REGION = os.environ["AWS_REGION"]
 AGENTCORE_MEMORY_ID = os.environ.get("AGENTCORE_MEMORY_ID")
 AGENTCORE_GATEWAY_ID = os.environ.get("AGENTCORE_GATEWAY_ID")
-MESSAGES_TOPIC_ARN = os.environ["MESSAGES_TOPIC_ARN"]
 AGENTCORE_RUNTIME_VERSION = os.environ["AGENTCORE_RUNTIME_VERSION"]
 
 # AWS clients
@@ -47,18 +46,9 @@ agentcore_client = boto3.client(
         retries={'max_attempts': 2}
     )
 )
-sns_client = boto3.client('sns', region_name=AWS_REGION)
 
 # Sequence tracking for token streaming
 sequence_number = 0
-
-
-def send_whatsapp_response(details):
-    """Send response to WhatsApp via SNS"""
-    sns_client.publish(
-        TopicArn=MESSAGES_TOPIC_ARN,
-        Message=json.dumps(details),
-    )
 
 
 def on_llm_new_token(connection_id, user_id, session_id, token, run_id):
@@ -400,60 +390,6 @@ def handle_run(record):
         )
 
 
-def handle_whatsapp_run(record):
-    """Handle WHATSAPP run action - invoke AgentCore and send via WhatsApp"""
-    connection_id = record["connectionId"]  # phone_id for WhatsApp
-    user_id = record["userId"]  # from_phone for WhatsApp
-    source = record["source"]
-    data = record["data"]
-    
-    agentcore_runtime_arn = record.get("agentcoreRuntimeArn") or data.get("agentcoreRuntimeArn")
-    logger.info(f"Using AgentCore Runtime ARN: {agentcore_runtime_arn}")
-    
-    if not agentcore_runtime_arn:
-        raise ValueError("agentcoreRuntimeArn is required in the event (either in record or data)")
-
-    # Extract parameters
-    provider = data.get("provider", "bedrock")
-    model_name = data.get("modelName", "anthropic.claude-v2")
-    user_question = data["text"]
-    workspace_id = data.get("workspaceId")
-    session_id = data.get("sessionId") or str(uuid.uuid4())
-
-    logger.info(f"Processing WhatsApp request - Session: {session_id}")
-
-    try:
-        # Prepare AgentCore payload
-        agentcore_payload = {
-            "prompt": user_question,
-            "provider": provider,
-            "modelName": model_name,
-            "workspaceId": workspace_id,
-            "sessionId": session_id,
-            "userId": user_id
-        }
-
-        # Invoke AgentCore (no streaming for WhatsApp)
-        response = invoke_agentcore(agentcore_payload, session_id, agentcore_runtime_arn)
-
-        # Send via WhatsApp
-        whatsapp_response = {
-            "type": "text",
-            "direction": "WHATSAPP_OUT",
-            "source": source,
-            "phone_id": connection_id,
-            "from_phone": user_id,
-            "timestamp": str(int(round(datetime.now().timestamp()))),
-            "data": response,
-        }
-
-        send_whatsapp_response(whatsapp_response)
-        logger.info("WhatsApp response sent successfully")
-
-    except Exception as e:
-        logger.error(f"Error handling WhatsApp run: {e}", exc_info=True)
-
-
 def handle_heartbeat(record):
     """Handle heartbeat action - keep connection alive"""
     connection_id = record["connectionId"]
@@ -484,9 +420,6 @@ def record_handler(record: SQSRecord):
         if detail["action"] == ChatbotAction.RUN.value:
             if detail["source"] == "WEB":
                 handle_run(detail)
-            elif detail["source"] == "WHATSAPP":
-                handle_whatsapp_run(detail)
-
             elif detail["action"] == ChatbotAction.HEARTBEAT.value:
                 handle_heartbeat(detail)
     except Exception as e:
