@@ -45,3 +45,17 @@ la cuenta, región o periodo revisados.
 Se retiraron del código del procesador la rama de WhatsApp y su publicación a
 SNS. Para aplicar la limpieza en AWS se debe desplegar la Lambda; no requiere
 modificar los recursos SNS ni SQS.
+
+## Correlación de solicitudes
+
+Cada `run` lleva `data.requestId`, generado por el frontend. La Lambda de
+procesamiento lo incorpora al payload interno y lo devuelve en la raíz de los
+frames finales, de error y de streaming, incluidos errores de procesamiento SQS.
+La Lambda de salida reenvía el frame completo. El cliente solo acepta frames
+con el `requestId` de la solicitud activa: una respuesta que llega tras el
+timeout no puede cerrar ni contaminar una consulta posterior de la misma sesión.
+
+Primero se despliega `request-handler-lambda`; después, el frontend que exige el
+ID. Si se invierte el orden, el frontend ignorará las respuestas del handler
+anterior. El timeout del navegador no cancela la ejecución de AWS ni evita el
+consumo que esta siga generando. La correlación no autentica al usuario.

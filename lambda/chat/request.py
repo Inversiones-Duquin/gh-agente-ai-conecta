@@ -51,7 +51,7 @@ agentcore_client = boto3.client(
 sequence_number = 0
 
 
-def on_llm_new_token(connection_id, user_id, session_id, token, run_id):
+def on_llm_new_token(connection_id, user_id, session_id, token, run_id, request_id):
     """Send individual token to WebSocket client"""
     if token is None or len(token) == 0:
         return
@@ -65,6 +65,7 @@ def on_llm_new_token(connection_id, user_id, session_id, token, run_id):
             "action": ChatbotAction.LLM_NEW_TOKEN.value,
             "connectionId": connection_id,
             "userId": user_id,
+            "requestId": request_id,
             "timestamp": str(int(round(datetime.now().timestamp()))),
             "data": {
                 "sessionId": session_id,
@@ -178,7 +179,7 @@ def invoke_agentcore(payload, session_id, agentcore_runtime_arn, streaming=False
                                     payload.get('userId'),
                                     session_id,
                                     token,
-                                    run_id
+                                    run_id, payload.get('requestId')
                                 )
                             
                             # Check for final result
@@ -194,7 +195,7 @@ def invoke_agentcore(payload, session_id, agentcore_runtime_arn, streaming=False
                                     payload.get('userId'),
                                     session_id,
                                     data_content,
-                                    run_id
+                                    run_id, payload.get('requestId')
                                 )
                 else:
                     # Try to parse as single JSON first (most common case for AgentCore)
@@ -232,7 +233,7 @@ def invoke_agentcore(payload, session_id, agentcore_runtime_arn, streaming=False
                                     payload.get('userId'),
                                     session_id,
                                     token,
-                                    run_id
+                                    run_id, payload.get('requestId')
                                 )
                             
                     except json.JSONDecodeError:
@@ -254,7 +255,7 @@ def invoke_agentcore(payload, session_id, agentcore_runtime_arn, streaming=False
                                         payload.get('userId'),
                                         session_id,
                                         token,
-                                        run_id
+                                        run_id, payload.get('requestId')
                                     )
                                 
                                 if 'result' in chunk_data:
@@ -268,7 +269,7 @@ def invoke_agentcore(payload, session_id, agentcore_runtime_arn, streaming=False
                                     payload.get('userId'),
                                     session_id,
                                     line,
-                                    run_id
+                                    run_id, payload.get('requestId')
                                 )
             else:
                 # Non-streaming: parse entire response as single JSON
@@ -313,6 +314,7 @@ def handle_run(record):
     """Handle WEB run action - invoke AgentCore and send response"""
     connection_id = record["connectionId"]
     data = record["data"]
+    request_id = data.get("requestId")
     # El frontend envía el ID de Conecta como customer_id; connectionId solo
     # identifica la conexión WebSocket. Este valor aún no está autenticado.
     user_id = data.get("customer_id")
@@ -349,6 +351,7 @@ def handle_run(record):
             "modelName": model_name,
             "workspaceId": workspace_id,
             "sessionId": session_id,
+            "requestId": request_id,
             "userId": user_id,
             "customer_id": user_id,
             "connectionId": connection_id,
@@ -363,6 +366,7 @@ def handle_run(record):
                 "type": "text",
                 "action": ChatbotAction.FINAL_RESPONSE.value,
                 "connectionId": connection_id,
+                "requestId": request_id,
                 "timestamp": str(int(round(datetime.now().timestamp()))),
                 "userId": user_id,
                 "data": response,
@@ -379,6 +383,7 @@ def handle_run(record):
                 "type": "text",
                 "action": "error",
                 "connectionId": connection_id,
+                "requestId": request_id,
                 "userId": user_id,
                 "timestamp": str(int(round(datetime.now().timestamp()))),
                 "data": {
@@ -439,6 +444,7 @@ def handle_failed_records(records):
         connection_id = detail.get("connectionId")
         user_id = detail.get("userId")
         session_id = detail.get("data", {}).get("sessionId", "")
+        request_id = detail.get("data", {}).get("requestId")
 
         send_to_client(
             {
@@ -446,6 +452,7 @@ def handle_failed_records(records):
                 "action": "error",
                 "direction": "OUT",
                 "connectionId": connection_id,
+                "requestId": request_id,
                 "userId": user_id,
                 "timestamp": str(int(round(datetime.now().timestamp()))),
                 "data": {
